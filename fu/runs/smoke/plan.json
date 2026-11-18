@@ -1,0 +1,20 @@
+[
+  {
+    "kind": "train",
+    "t": 0
+  },
+  {
+    "kind": "train",
+    "t": 1
+  },
+  {
+    "kind": "train",
+    "t": 2
+  },
+  {
+    "kind": "persample",
+    "models": [
+      "final"
+    ]
+  }
+]

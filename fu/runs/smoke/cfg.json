@@ -1,0 +1,64 @@
+{
+  "mode": "train",
+  "dataset": "cifar10",
+  "data_root": "/mnt/d/cifar_dataset",
+  "img_size": 32,
+  "num_clients": 10,
+  "rounds": 3,
+  "epochs": 1,
+  "lr": 0.05,
+  "batch_size": 64,
+  "alpha": 0.5,
+  "fraction": 1.0,
+  "partition": "/home/romoreira/VSCodeProject/FUL/fu/runs/partition_cifar.json",
+  "hv_probes": 2,
+  "hv_batches": 10,
+  "n_params": 117866,
+  "classes": 10,
+  "shapes": [
+    [
+      16,
+      3,
+      5,
+      5
+    ],
+    [
+      16
+    ],
+    [
+      32,
+      16,
+      5,
+      5
+    ],
+    [
+      32
+    ],
+    [
+      128,
+      800
+    ],
+    [
+      128
+    ],
+    [
+      10,
+      128
+    ],
+    [
+      10
+    ]
+  ],
+  "sizes": [
+    5038,
+    5612,
+    3705,
+    7920,
+    4222,
+    4055,
+    4888,
+    2780,
+    6723,
+    5057
+  ]
+}
