@@ -1,0 +1,23 @@
+\begin{table}[t]
+\centering
+\small
+\caption{Decision rule against fixed strategies (failure = accuracy gap > 0.05)}
+\begin{tabular}{llrrrr}
+\toprule
+Clients & Method & Acc. gap D\_k (abs.) & MIA gap (abs.) & Time / retrain & Failures \\
+\midrule
+Held-out clients & Ours (m = 3) & 0.020 $\pm$ 0.015 & 0.008 $\pm$ 0.006 & 0.849 $\pm$ 0.019 & 4\% \\
+Held-out clients & Ours + FT & 0.009 $\pm$ 0.011 & 0.004 $\pm$ 0.005 & 1.166 $\pm$ 0.034 & 1\% \\
+Held-out clients & Ours (rule) & 0.013 $\pm$ 0.010 & 0.006 $\pm$ 0.005 & 0.950 $\pm$ 0.134 & 1\% \\
+Held-out clients & Naive + FT & 0.012 $\pm$ 0.013 & 0.005 $\pm$ 0.005 & 0.319 $\pm$ 0.021 & 1\% \\
+Held-out clients & FedRecover & 0.029 $\pm$ 0.020 & 0.015 $\pm$ 0.008 & 0.489 $\pm$ 0.051 & 14\% \\
+Held-out clients & Retrain & 0 & 0 & 1 & 0\% \\
+All clients & Ours (m = 3) & 0.026 $\pm$ 0.031 & 0.012 $\pm$ 0.014 & 0.855 $\pm$ 0.019 & 12\% \\
+All clients & Ours + FT & 0.008 $\pm$ 0.010 & 0.004 $\pm$ 0.005 & 1.186 $\pm$ 0.045 & 1\% \\
+All clients & Ours (rule) & 0.012 $\pm$ 0.009 & 0.006 $\pm$ 0.005 & 0.967 $\pm$ 0.147 & 1\% \\
+All clients & Naive + FT & 0.015 $\pm$ 0.018 & 0.006 $\pm$ 0.007 & 0.332 $\pm$ 0.029 & 6\% \\
+All clients & FedRecover & 0.029 $\pm$ 0.020 & 0.015 $\pm$ 0.008 & 0.510 $\pm$ 0.067 & 13\% \\
+All clients & Retrain & 0 & 0 & 1 & 0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
