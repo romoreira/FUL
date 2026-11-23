@@ -1,0 +1,12 @@
+{
+ "calibrated_on": "fixed threshold nu <= 0.623 (from CIFAR-10)",
+ "calib_clients": "CIFAR-10",
+ "thresholds": {
+  "nu_green": 0.6232193104904615,
+  "P_green": null,
+  "amp_green": null,
+  "nu_red": null,
+  "P_red": null,
+  "amp_red": null
+ }
+}

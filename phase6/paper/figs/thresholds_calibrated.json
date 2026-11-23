@@ -1,0 +1,16 @@
+{
+ "missed": 0,
+ "unnecessary_ft": 1,
+ "indices_used": 1,
+ "n": 30,
+ "failures": 4,
+ "calib_clients": "2 6 7",
+ "thresholds": {
+  "nu_green": null,
+  "P_green": 0.1839073221435195,
+  "amp_green": null,
+  "nu_red": null,
+  "P_red": null,
+  "amp_red": null
+ }
+}

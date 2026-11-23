@@ -1,23 +1,24 @@
 """
 phase5.py — o mesmo método e a mesma avaliação do CIFAR-10, agora em histologia colorretal (Kather et al., 2016).
 
-Configuração (combinada):
-  - Dados: Kather_texture_2016_image_tiles_5000 (8 classes, 625 tiles 150x150 por classe), 150x150 nativo.
+Configuração (o mesmo protocolo do CIFAR-10; só os dados mudam):
+  - Dados: Kather_texture_2016_image_tiles_5000 (8 classes, 625 tiles 150x150 por classe), reduzidos para 64x64.
   - Divisão 80/20 estratificada, nova a cada execução (semente sorteada e gravada no cfg.json).
   - 8 clientes, partição Dirichlet alpha = 0.5 sobre os rótulos (nova a cada execução); clientes renumerados por tamanho
     (cliente 0 = o que tem mais dados), para que "cliente k" signifique a mesma posição em todas as execuções.
-  - MobileNetV2 pré-treinada no ImageNet (torchvision), cabeça nova de 8 classes; BatchNorm congelado (estatísticas do
-    ImageNet; escala e deslocamento treináveis) e dropout desligado: o mapa local é função só dos pesos, o que mantém o
-    retrain exato.
-  - Treino local com SGD (lr 0.01, sem momento), batch 32, 1 época local: o mesmo otimizador do CIFAR-10.
-    Adam (lr 1e-4) continua disponível com --optimizer adam. O JVP exato do Adam está implementado e conferido por
-    diferenças finitas, mas o mapa do Adam é quase "sinal do gradiente": sua linearização amplifica sem limite as
-    coordenadas de gradiente quase nulo (termo 1/sqrt(v)), e o transporte explode (proxy: erro relativo de 10^3 a 10^4).
-    Com SGD, o transporte rastreia a influência como no CIFAR.
+  - Modelo: a mesma SmallCNN do CIFAR-10 (common.py: conv 5x5 16 -> conv 5x5 32 -> fc 128 -> fc 8), treinada do zero;
+    normalização pela média e desvio por canal do treino da execução.
+  - Treino local: SGD puro (lr 0.05, sem momento), batch 64, como no CIFAR-10. Cada cliente aqui tem ~10x menos imagens
+    que no CIFAR-10, então são 10 épocas locais: ~78 passos de SGD por cliente por rodada, o mesmo do CIFAR-10. O número
+    de passos locais é o que define o operador de transporte J_t.
   - FedAvg, T = 30 rodadas, todos os clientes em todas as rodadas; fine-tuning R = 10 rodadas.
   - Ordem dos batches fixada por (semente da execução, rodada, cliente): o retrain é o contrafactual exato.
+  - JVP por forward-over-reverse (torch.func), sem modo determinístico só dentro do JVP: treino, oráculo e baselines
+    continuam determinísticos.
+  - Opções: --arch mobilenet_v2 (ImageNet, BN congelado, 150x150, SGD lr 0.01) e --optimizer adam. Diagnóstico com a
+    MobileNetV2: lr * lambda_max = 7 na rodada 0 (acima de 2), e a linearização explode; a SmallCNN fica estável.
 
-Unlearning (igual ao phase4.py, com o JVP exato do Adam no lugar do JVP do SGD):
+Unlearning (igual ao phase4.py):
   - transporte exato esparso (JVP a cada m rodadas, m = 1, 2, 3, 5, 10; principal m = 3), subtração ingênua,
   - Ours + FT, ingênua + FT, só FT, FedEraser, FedRecover, retrain (oráculo) e retrain T+R,
   - índices (P_k, rho, ln A, theta, nu) e regra de decisão com o limiar calibrado no CIFAR-10 (nu <= 0.623),
@@ -25,11 +26,12 @@ Unlearning (igual ao phase4.py, com o JVP exato do Adam no lugar do JVP do SGD):
   Saída: <execução>/unlearn/k<k>.json, no mesmo formato do phase4.py (lido pelo phase4_figures.py).
 
 Uso:
-  python phase5.py train   --data /mnt/d/DATASET_COLO/Kather_texture_2016_image_tiles_5000 --out /mnt/d/ful_runs_p5
-  python phase5.py unlearn --out /mnt/d/ful_runs_p5 [--targets all|calib|0,3] [--runs p01 p02]
+  python phase5.py train   --data /mnt/d/DATASET_COLO/Kather_texture_2016_image_tiles_5000 --out /mnt/d/ful_runs_p5cnn
+  python phase5.py unlearn --out /mnt/d/ful_runs_p5cnn [--targets all|calib|0,3] [--run-names p01 p02]
 Retomável: execuções com done.json e alvos com k<k>.json são pulados.
 """
 import argparse
+import contextlib
 import glob
 import json
 import math
@@ -44,13 +46,16 @@ import torch  # noqa: E402
 import torch.nn as nn  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
 
-from common import batches, get_vec, local_steps, set_vec  # noqa: E402
+from common import SmallCNN, batches, get_vec, local_steps, set_vec  # noqa: E402
 from phase4 import cosv, decide, kl, lbfgs_mult, order_seed  # noqa: E402
 
-MEAN = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
-STD = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
+IMAGENET = ((0.485, 0.456, 0.406), (0.229, 0.224, 0.225))
 CIFAR_NU = 0.6232193104904615  # limiar da regra calibrado no CIFAR-10 (clientes 2, 6, 7)
 EXTS = (".tif", ".tiff", ".png", ".jpg", ".jpeg", ".bmp")
+# padrões por arquitetura: a SmallCNN repete o protocolo do CIFAR-10 (SGD lr 0.05, batch 64, ~78 passos locais/rodada)
+ARCH = {"cnn": dict(lr=0.05, batch_size=64, epochs=10, img_size=64),
+        "mobilenet_v2": dict(lr=0.01, batch_size=32, epochs=1, img_size=150)}
+JVP_IMPL = {"impl": "fwdrev"}  # "fwdrev" (torch.func, padrão) ou "double" (double backward)
 
 
 def jload(p):
@@ -92,6 +97,24 @@ def load_kather(root, cache, size=150):
     return d
 
 
+def cache_file(out, size):
+    return os.path.join(out, f"data_cache_{size}.pt")
+
+
+def channel_stats(X, chunk=500):
+    """média e desvio por canal (em [0, 1]) de um tensor uint8 (N, 3, H, W)."""
+    s = torch.zeros(3, dtype=torch.float64)
+    s2 = torch.zeros(3, dtype=torch.float64)
+    n = 0
+    for i in range(0, len(X), chunk):
+        x = X[i:i + chunk].double().div_(255.0)
+        s += x.sum((0, 2, 3))
+        s2 += (x * x).sum((0, 2, 3))
+        n += x.numel() // 3
+    m = s / n
+    return m.tolist(), (s2 / n - m * m).clamp_min(1e-12).sqrt().tolist()
+
+
 def stratified_split(Y, frac_test, rng):
     tr, te = [], []
     for c in np.unique(Y):
@@ -123,17 +146,97 @@ def dirichlet_clients(Y_tr, n_clients, alpha, rng, min_size):
 
 
 # ============================================================================ modelo
-def build_model(n_classes, head_seed, pretrained=True):
+def build_model(n_classes, seed, pretrained=True, arch="mobilenet_v2", img_size=150):
+    if arch == "cnn":
+        torch.manual_seed(seed)
+        return SmallCNN(3, img_size, n_classes).eval()  # a mesma rede do CIFAR-10 (sem BN e sem dropout)
     from torchvision.models import MobileNet_V2_Weights, mobilenet_v2
     m = mobilenet_v2(weights=MobileNet_V2_Weights.IMAGENET1K_V1 if pretrained else None)
-    torch.manual_seed(head_seed)
+    torch.manual_seed(seed)
     m.classifier = nn.Sequential(nn.Identity(), nn.Linear(m.last_channel, n_classes))  # dropout desligado
     m.eval()  # BatchNorm congelado: usa as estatísticas do ImageNet em treino e em teste
     return m
 
 
+_NORM = {}
+
+
+def set_norm(mean, std):
+    _NORM.clear()
+    _NORM["cpu"] = (torch.tensor(mean, dtype=torch.float32).view(1, 3, 1, 1),
+                    torch.tensor(std, dtype=torch.float32).view(1, 3, 1, 1))
+
+
+set_norm(*IMAGENET)
+
+
 def norm(xb):
-    return (xb.float().div_(255.0) - MEAN.to(xb.device)) / STD.to(xb.device)
+    key = str(xb.device)
+    if key not in _NORM:
+        m, s = _NORM["cpu"]
+        _NORM[key] = (m.to(xb.device), s.to(xb.device))
+    m, s = _NORM[key]
+    return (xb.float().div_(255.0) - m) / s
+
+
+# ============================================================================ gradiente e H v de um batch
+@contextlib.contextmanager
+def fast_kernels():
+    """desliga o modo determinístico só dentro do JVP (o double backward determinístico chega a 55x o treino na GPU);
+    treino, oráculo e baselines seguem determinísticos."""
+    prev = torch.are_deterministic_algorithms_enabled()
+    warn = torch.is_deterministic_algorithms_warn_only_enabled()
+    pd, pb = torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark
+    torch.use_deterministic_algorithms(False)
+    torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = False, True
+    try:
+        yield
+    finally:
+        torch.use_deterministic_algorithms(prev, warn_only=warn)
+        torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = pd, pb
+
+
+def _flat(ts):
+    return torch.cat([t.reshape(-1) for t in ts])
+
+
+def grad_hvps(model, xb, yb, V, impl=None):
+    """gradiente g da loss do batch e H v para cada v de V (H = Hessiana da loss do batch), nos pesos atuais do modelo.
+    impl="fwdrev": forward-over-reverse (jvp do gradiente, torch.func), vetorizado nas direções;
+    impl="double": double backward (autograd)."""
+    impl = impl or JVP_IMPL["impl"]
+    params = list(model.parameters())
+    with fast_kernels():
+        x = norm(xb)
+        if impl == "double":
+            loss = F.cross_entropy(model(x), yb)
+            g = torch.autograd.grad(loss, params, create_graph=True)
+            gflat = _flat(g)
+            hv = [_flat(torch.autograd.grad(gflat @ vj, params, retain_graph=j < len(V) - 1)).detach()
+                  for j, vj in enumerate(V)]
+            return gflat.detach(), hv
+        from torch.func import functional_call, grad, jvp, vmap
+        names = [n for n, _ in model.named_parameters()]
+        base = tuple(p.detach() for p in params)
+
+        def gfun(*ps):
+            return grad(lambda q: F.cross_entropy(functional_call(model, dict(zip(names, q)), (x,)), yb))(ps)
+
+        def split(v, lead=()):
+            out, s = [], 0
+            for p in base:
+                out.append(v[..., s:s + p.numel()].reshape(*lead, *p.shape))
+                s += p.numel()
+            return tuple(out)
+
+        if len(V) == 1:
+            g, h = jvp(gfun, base, split(V[0]))
+            return _flat(g).detach(), [_flat(h).detach()]
+        T = torch.stack(V)
+        g, h = vmap(lambda *t: jvp(gfun, base, t))(*split(T, (len(V),)))
+        gflat = torch.cat([gi[0].reshape(-1) for gi in g]).detach()
+        H = torch.cat([hi.reshape(len(V), -1) for hi in h], 1).detach()
+        return gflat, list(H.unbind(0))
 
 
 # ============================================================================ treino local com Adam e seu JVP exato
@@ -166,17 +269,10 @@ def local_adam(model, X, Y, w_in, sd, epochs, lr, bs, betas=(0.9, 0.999), eps=1e
             if step >= cap:
                 break
             set_vec(model, w)
-            loss = F.cross_entropy(model(norm(xb)), yb)
             if V:
-                g = torch.autograd.grad(loss, params, create_graph=True)
-                gflat = torch.cat([x.reshape(-1) for x in g])
-                hv = []
-                for j, vj in enumerate(V):
-                    h = torch.autograd.grad(gflat @ vj, params, retain_graph=j < len(V) - 1)
-                    hv.append(torch.cat([x.reshape(-1) for x in h]).detach())
-                gd = gflat.detach()
-                del g, gflat
+                gd, hv = grad_hvps(model, xb, yb, V)
             else:
+                loss = F.cross_entropy(model(norm(xb)), yb)
                 g = torch.autograd.grad(loss, params)
                 gd = torch.cat([x.reshape(-1) for x in g])
             step += 1
@@ -210,14 +306,18 @@ class Run:
         self.R, self.E, self.lr, self.bs, self.N = c["rounds"], c["epochs"], c["lr"], c["batch_size"], c["num_clients"]
         self.seed = c["seed"]
         self.opt, self.adam_eps = c.get("optimizer", "adam"), c.get("adam_eps", 1e-8)
+        self.arch = c.get("arch", "mobilenet_v2")
+        set_norm(c.get("mean", IMAGENET[0]), c.get("std", IMAGENET[1]))
         sp = jload(os.path.join(path, "split.json"))
         X, Y = data["X"], data["Y"]
+        if X.shape[-1] != c["img_size"]:
+            raise SystemExit(f"cache com imagens {X.shape[-1]}px, mas a execução usa {c['img_size']}px")
         self.parts = sp["clients"]
         self.sizes = [len(p) for p in self.parts]
         self.clients = [(X[p].to(self.dev), Y[p].to(self.dev)) for p in self.parts]
         self.Xte, self.Yte = X[sp["test"]].to(self.dev), Y[sp["test"]].to(self.dev)
         self.C = len(data["classes"])
-        self.model = build_model(self.C, self.seed, pretrained).to(self.dev)
+        self.model = build_model(self.C, self.seed, pretrained, self.arch, c["img_size"]).to(self.dev)
         self.d = sum(p.numel() for p in self.model.parameters())
         self.units = 0.0
 
@@ -297,14 +397,20 @@ def train_run(a, data, path):
     parts = [tr[p].tolist() for p in parts]
     os.makedirs(os.path.join(path, "rounds"), exist_ok=True)
     jsave(os.path.join(path, "split.json"), dict(train=tr.tolist(), test=te, clients=parts))
+    mean, std = channel_stats(data["X"][tr]) if a.arch == "cnn" else IMAGENET
+    steps = [local_steps(len(p), a.epochs, a.batch_size) for p in parts]
     cfg = dict(mode="train", dataset="kather2016", data_root=os.path.abspath(a.data), classes=data["classes"],
                num_clients=a.num_clients, alpha=a.alpha, rounds=a.rounds, epochs=a.epochs, lr=a.lr,
-               batch_size=a.batch_size, optimizer=a.optimizer, adam_eps=a.adam_eps, model="mobilenet_v2_imagenet",
-               bn="frozen",
+               batch_size=a.batch_size, optimizer=a.optimizer, adam_eps=a.adam_eps, arch=a.arch,
+               model="smallcnn" if a.arch == "cnn" else "mobilenet_v2_imagenet",
+               bn="none" if a.arch == "cnn" else "frozen", mean=list(mean), std=list(std),
                dropout=0.0, img_size=int(data["X"].shape[-1]), test_frac=a.test_frac, seed=seed,
-               sizes=[len(p) for p in parts], ft_rounds=a.ft_rounds, pretrained=not a.no_pretrained)
+               sizes=[len(p) for p in parts], local_steps=steps, ft_rounds=a.ft_rounds,
+               pretrained=(not a.no_pretrained) and a.arch != "cnn")
     jsave(os.path.join(path, "cfg.json"), cfg)
-    run = Run(path, data, a.device, pretrained=not a.no_pretrained)
+    run = Run(path, data, a.device, pretrained=cfg["pretrained"])
+    print(f"[phase5] {run.name}: {cfg['model']}, {run.d / 1e6:.2f}M parâmetros, clientes {cfg['sizes']}, "
+          f"{np.mean(steps):.0f} passos locais por cliente por rodada (CIFAR-10: ~78)", flush=True)
     w = get_vec(run.model).cpu()
     torch.save(w, os.path.join(path, "w0.pt"))
     hist = {"u_norm": np.zeros(run.N)}
@@ -411,7 +517,6 @@ def hvp_rest(run, w, v, k, max_batches):
     rest = run.rest(k)
     pr = run.weights(rest)
     out = torch.zeros(run.d)
-    params = list(run.model.parameters())
     vd = v.to(run.dev)
     set_vec(run.model, w)
     for j, i in enumerate(rest):
@@ -421,11 +526,7 @@ def hvp_rest(run, w, v, k, max_batches):
         for s in range(0, len(Y), run.bs):
             if max_batches and nb >= max_batches:
                 break
-            loss = F.cross_entropy(run.model(norm(X[s:s + run.bs])), Y[s:s + run.bs])
-            g = torch.autograd.grad(loss, params, create_graph=True)
-            gflat = torch.cat([x.reshape(-1) for x in g])
-            h = torch.autograd.grad(gflat @ vd, params)
-            acc += torch.cat([x.reshape(-1) for x in h]).detach()
+            acc += grad_hvps(run.model, X[s:s + run.bs], Y[s:s + run.bs], [vd])[1][0]
             nb += 1
         out += pr[j] * (acc / max(nb, 1)).cpu()
         run.units += 2 * nb
@@ -536,8 +637,8 @@ def process(run, H, k, a, sec_round, sec_jvp):
     thr = dict(nu_green=a.rule_nu, P_green=math.inf, amp_green=math.inf, nu_red=math.inf, P_red=math.inf,
                amp_red=math.inf)
     out = dict(run=run.name, k=k, R=R, n_k=run.sizes[k], N=run.N, ft_rounds=a.ft_rounds, schedules=a.schedules,
-               main=main, thresholds=thr, fallback="naive_ft", dataset="kather2016", model="mobilenet_v2",
-               optimizer=run.opt)
+               main=main, thresholds=thr, fallback="naive_ft", dataset="kather2016", model=run.cfg.get("model", run.arch),
+               optimizer=run.opt, jvp_impl=JVP_IMPL["impl"])
     ru = float(sum(local_steps(run.sizes[i], run.E, run.bs) for i in run.rest(k)))
     retrain_sec, retrain_units = R * sec_round, R * ru
     out["cost_reference"] = dict(retrain_units=retrain_units, retrain_seconds=retrain_sec, round_seconds=sec_round,
@@ -661,7 +762,7 @@ def unlearn(a, data, path):
     ref = H.delta[(0, 0)]
     rep = run.local_update(0, H.W[0], 0)[0]
     rc = float((rep - ref).norm() / max(ref.norm().item(), 1e-30))
-    print(f"[phase5] {run.name}: {run.d / 1e6:.2f}M parâmetros · acc teste do modelo federado "
+    print(f"[phase5] {run.name}: {run.cfg.get('model', run.arch)}, {run.d / 1e6:.2f}M parâmetros · acc teste do modelo federado "
           f"{jload(os.path.join(path, 'done.json'))['test_acc']:.3f} · replay da rodada 0: erro relativo {rc:.1e}"
           + ("  << ATENÇÃO: o treino simulado difere do histórico" if rc > 1e-3 else ""), flush=True)
     sec_round, sec_jvp = time_costs(run, H, todo[0])
@@ -689,26 +790,39 @@ def run_pretrained(path):
     return jload(os.path.join(path, "cfg.json")).get("pretrained", True)
 
 
+def load_cache(out, run_name, cache=None):
+    """cache das imagens no tamanho usado pela execução (data_cache_<tamanho>.pt; aceita o antigo data_cache.pt)."""
+    size = jload(os.path.join(out, run_name, "cfg.json"))["img_size"]
+    for p in ([cache] if cache else [cache_file(out, size), os.path.join(out, "data_cache.pt")]):
+        if p and os.path.exists(p):
+            d = torch.load(p)
+            if d["X"].shape[-1] == size:
+                return d
+    raise SystemExit(f"cache das imagens {size}px não encontrado em {out}; rode o train antes (ou passe --cache)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["train", "unlearn"])
     ap.add_argument("--out", required=True)
     ap.add_argument("--data", help="pasta com as 8 pastas de classe (necessária no train)")
-    ap.add_argument("--cache", help="cache uint8 das imagens (padrão: <out>/data_cache.pt)")
+    ap.add_argument("--cache", help="cache uint8 das imagens (padrão: <out>/data_cache_<tamanho>.pt)")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--jvp", default="fwdrev", choices=["fwdrev", "double"], help="cálculo de H v (padrão: fwdrev)")
     # treino federado
     ap.add_argument("--runs", type=int, default=10, help="train: número de execuções")
+    ap.add_argument("--arch", default="cnn", choices=list(ARCH), help="cnn = a SmallCNN do CIFAR-10 (padrão)")
     ap.add_argument("--num-clients", type=int, default=8)
     ap.add_argument("--alpha", type=float, default=0.5)
     ap.add_argument("--rounds", type=int, default=30)
-    ap.add_argument("--epochs", type=int, default=1)
-    ap.add_argument("--lr", type=float, help="padrão: 0.01 com SGD, 1e-4 com Adam")
+    ap.add_argument("--epochs", type=int, help="épocas locais (padrão: 10 na cnn, 1 na mobilenet_v2)")
+    ap.add_argument("--lr", type=float, help="padrão: 0.05 na cnn, 0.01 na mobilenet_v2, 1e-4 com Adam")
     ap.add_argument("--optimizer", default="sgd", choices=["sgd", "adam"], help="otimizador local (padrão: SGD)")
     ap.add_argument("--adam-eps", type=float, default=1e-8)
-    ap.add_argument("--batch-size", type=int, default=32)
+    ap.add_argument("--batch-size", type=int, help="padrão: 64 na cnn, 32 na mobilenet_v2")
     ap.add_argument("--test-frac", type=float, default=0.2)
     ap.add_argument("--min-client", type=int, default=64, help="mínimo de imagens de treino por cliente")
-    ap.add_argument("--img-size", type=int, default=150)
+    ap.add_argument("--img-size", type=int, help="padrão: 64 na cnn, 150 na mobilenet_v2")
     ap.add_argument("--no-pretrained", action="store_true", help="só para teste de código, sem baixar pesos")
     # unlearning
     ap.add_argument("--run-names", nargs="*", help="unlearn: execuções (padrão: todas com done.json)")
@@ -729,18 +843,21 @@ def main():
     ap.add_argument("--overwrite", action="store_true")
     a = ap.parse_args()
     a.schedules = sorted({int(x) for x in a.schedules.split(",")} | {a.sparse_m})
-    if a.lr is None:
-        a.lr = 0.01 if a.optimizer == "sgd" else 1e-4
+    if a.optimizer == "adam" and a.lr is None:
+        a.lr = 1e-4
+    for key, val in ARCH[a.arch].items():
+        if getattr(a, key) is None:
+            setattr(a, key, val)
+    JVP_IMPL["impl"] = a.jvp
 
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
     torch.use_deterministic_algorithms(True, warn_only=True)
     os.makedirs(a.out, exist_ok=True)
-    cache = a.cache or os.path.join(a.out, "data_cache.pt")
     if a.cmd == "train":
         if not a.data:
             raise SystemExit("--data é necessário no train")
-        data = load_kather(a.data, cache, a.img_size)
+        data = load_kather(a.data, a.cache or cache_file(a.out, a.img_size), a.img_size)
         for r in range(1, a.runs + 1):
             path = os.path.join(a.out, f"p{r:02d}")
             if os.path.exists(os.path.join(path, "done.json")):
@@ -748,11 +865,11 @@ def main():
                 continue
             train_run(a, data, path)
     else:
-        if not os.path.exists(cache):
-            raise SystemExit(f"cache das imagens não encontrado em {cache}; rode o train antes (ou passe --cache)")
-        data = torch.load(cache)
         names = a.run_names or sorted(os.path.basename(os.path.dirname(p))
                                       for p in glob.glob(os.path.join(a.out, "p*", "done.json")))
+        if not names:
+            raise SystemExit(f"nenhuma execução treinada em {a.out}; rode o train antes")
+        data = load_cache(a.out, names[0], a.cache)
         t_all = time.perf_counter()
         for n in names:
             unlearn(a, data, os.path.join(a.out, n))

@@ -1,0 +1,29 @@
+\begin{table}[t]
+\centering
+\small
+\caption{Same method, two datasets (mean $\pm$ sd over removals; gaps are absolute)}
+\begin{tabular}{llrrrrrrr}
+\toprule
+Dataset & Method & Alignment (cos) & Acc. gap D\_k & MIA gap & Test acc. & Time / retrain & Rounds online & Failures \\
+\midrule
+CIFAR-10 & Ours (m = 3) & 0.552 $\pm$ 0.054 & 0.026 $\pm$ 0.031 & 0.012 $\pm$ 0.014 & 0.589 $\pm$ 0.043 & 0.855 $\pm$ 0.019 & 10.0 & 12\% \\
+CIFAR-10 & Ours (m = 1) & 0.556 $\pm$ 0.099 & 0.063 $\pm$ 0.105 & 0.014 $\pm$ 0.022 & 0.551 $\pm$ 0.104 & 2.479 $\pm$ 0.056 & 29.0 & 29\% \\
+CIFAR-10 & Ours (rule) & NaN & 0.012 $\pm$ 0.009 & 0.006 $\pm$ 0.005 & 0.602 $\pm$ 0.044 & 0.967 $\pm$ 0.147 & 13.9 & 1\% \\
+CIFAR-10 & Ours + FT & NaN & 0.008 $\pm$ 0.010 & 0.004 $\pm$ 0.005 & 0.623 $\pm$ 0.036 & 1.186 $\pm$ 0.045 & 20.0 & 1\% \\
+CIFAR-10 & FedRecover & NaN & 0.029 $\pm$ 0.020 & 0.015 $\pm$ 0.008 & 0.600 $\pm$ 0.036 & 0.510 $\pm$ 0.067 & 19.2 & 13\% \\
+CIFAR-10 & FedEraser & NaN & 0.136 $\pm$ 0.063 & 0.028 $\pm$ 0.028 & 0.496 $\pm$ 0.025 & 0.254 $\pm$ 0.022 & 15.0 & 93\% \\
+CIFAR-10 & Naive + FT & NaN & 0.015 $\pm$ 0.018 & 0.006 $\pm$ 0.007 & 0.621 $\pm$ 0.031 & 0.332 $\pm$ 0.029 & 10.0 & 6\% \\
+CIFAR-10 & Naive subtraction & 0.338 $\pm$ 0.046 & 0.504 $\pm$ 0.068 & 0.192 $\pm$ 0.047 & 0.275 $\pm$ 0.077 & 0.000 $\pm$ 0.000 & 0.0 & 100\% \\
+CIFAR-10 & Retrain & NaN & 0.000 $\pm$ 0.000 & 0.000 $\pm$ 0.000 & 0.596 $\pm$ 0.042 & 1.000 $\pm$ 0.000 & 30.0 & 0\% \\
+PathMNIST & Ours (m = 3) & 0.524 $\pm$ 0.111 & 0.014 $\pm$ 0.030 & 0.008 $\pm$ 0.020 & 0.687 $\pm$ 0.039 & 0.851 $\pm$ 0.021 & 10.0 & 6\% \\
+PathMNIST & Ours (m = 1) & 0.495 $\pm$ 0.120 & 0.068 $\pm$ 0.124 & 0.026 $\pm$ 0.045 & 0.648 $\pm$ 0.124 & 2.468 $\pm$ 0.062 & 29.0 & 31\% \\
+PathMNIST & Ours (rule) & NaN & 0.005 $\pm$ 0.006 & 0.003 $\pm$ 0.003 & 0.699 $\pm$ 0.034 & 0.952 $\pm$ 0.138 & 13.6 & 0\% \\
+PathMNIST & Ours + FT & NaN & 0.004 $\pm$ 0.007 & 0.002 $\pm$ 0.002 & 0.714 $\pm$ 0.039 & 1.186 $\pm$ 0.048 & 20.0 & 0\% \\
+PathMNIST & FedRecover & NaN & 0.009 $\pm$ 0.013 & 0.003 $\pm$ 0.003 & 0.693 $\pm$ 0.033 & 0.433 $\pm$ 0.051 & 14.5 & 2\% \\
+PathMNIST & FedEraser & NaN & 0.104 $\pm$ 0.061 & 0.026 $\pm$ 0.025 & 0.584 $\pm$ 0.022 & 0.257 $\pm$ 0.030 & 15.0 & 86\% \\
+PathMNIST & Naive + FT & NaN & 0.006 $\pm$ 0.010 & 0.003 $\pm$ 0.003 & 0.712 $\pm$ 0.042 & 0.335 $\pm$ 0.038 & 10.0 & 1\% \\
+PathMNIST & Naive subtraction & 0.245 $\pm$ 0.080 & 0.502 $\pm$ 0.169 & 0.129 $\pm$ 0.078 & 0.312 $\pm$ 0.139 & 0.000 $\pm$ 0.000 & 0.0 & 99\% \\
+PathMNIST & Retrain & NaN & 0.000 $\pm$ 0.000 & 0.000 $\pm$ 0.000 & 0.691 $\pm$ 0.036 & 1.000 $\pm$ 0.000 & 30.0 & 0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
