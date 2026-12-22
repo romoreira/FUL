@@ -1,0 +1,21 @@
+# manuscript (kept out of the repository)
+/paper/
+
+# checkpoints, datasets and run outputs (archived on Zenodo, not on GitHub)
+*.pt
+*.pth
+*.npz
+*.tgz
+*.tar
+*.tar.gz
+runs/**/rounds/
+runs/**/retrain_*/
+runs/**/unlearn_*/
+
+# python and editors
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.DS_Store
