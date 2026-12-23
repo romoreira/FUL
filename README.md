@@ -4,7 +4,7 @@ Code for the paper **"FedRIVER: Removing Influence via Explicit Recursion for Cl
 (R. Moreira, T. C. M. B. Carvalho, J. S. B. Martins, L. F. Rodrigues Moreira, F. de Oliveira Silva; submitted to
 *Future Generation Computer Systems*).
 
-Results, training history and paper figures: **Zenodo, DOI [to be added]**.
+Results, training history and paper figures: Zenodo, [doi:10.5281/zenodo.25535602](https://doi.org/10.5281/zenodo.25535602).
 
 FedRIVER removes one client from a model trained with FedAvg. The server recovers, from the stored updates, what the
 departing client added in each round, and carries that contribution forward to the end of training. Every *m* rounds
@@ -20,7 +20,7 @@ doing so, uses a curvature index to decide whether a few rounds of fine-tuning s
 | `phase3/fu/` | federated training on CIFAR-10 with Flower (`server.py`, `client.py`, `run_pilot.sh`); stores the per-round history | CIFAR-10 runs |
 | `phase4/fu/` | unlearning engine (`phase4.py`), FedEraser, FedRecover and baselines, figures (`phase4_figures.py`) | CIFAR-10 results |
 | `phase5/` | discarded attempt (Kather 2016, MobileNetV2) | no |
-| `phase6/` | PathMNIST training (`phase6.py`), the same engine (`phase4.py`), dataset comparison, **paper figures** (`make_paper_figures.sh`) | PathMNIST results, all figures |
+| `phase6/` | PathMNIST training (`phase6.py`), the same engine (`phase4.py`), dataset comparison, **paper figures** (`make_paper_figures.sh`), statistics and added analyses (`review_analysis.py`) | PathMNIST results, all figures and tables |
 | `zenodo/` | script that builds the Zenodo archives | |
 
 `phase6/phase4.py` is `phase4/fu/phase4.py` plus one guard: FedRecover falls back to an exact client update when the
@@ -45,7 +45,7 @@ There are three entry points, from the cheapest to the most expensive. Each one 
 | `fedriver_results_cifar10.tar.gz`, `fedriver_results_pathmnist.tar.gz` | per run: configuration, partition, initial and final weights, training metrics, per-removal results (`phase4/k*.json`) |
 | `fedriver_history_cifar10.tar`, `fedriver_history_pathmnist.tar` | per run: global models and client updates of every round (`rounds/`) |
 | `fedriver_paper_figures.tar.gz` | the figures and tables of the paper, as produced by step 1 |
-| `FUL-v1.0.0.zip` | this repository at the tagged release |
+| `FUL-v1.1.0.zip` | this repository at the tagged release |
 | `SHA256SUMS.txt` | checksums |
 
 ### 1. Figures and tables from the per-removal results (minutes, CPU)
@@ -56,8 +56,10 @@ tar -xzf fedriver_results_pathmnist.tar.gz -C /data/ful_runs_p6
 CIFAR=/data/ful_runs_p3 PATHM=/data/ful_runs_p6 DEST=/data/figures bash phase6/make_paper_figures.sh
 ```
 
-This writes Figures 3 to 9 and Table 3 (`tables_cifar10/table_methods.*`, `tables_pathmnist/table_methods.*`).
-Figures 1 and 2 are diagrams. Checks: the script prints the calibrated threshold `nu <= 0.6232` from 30 calibration
+This writes Figures 3 to 10 and Tables 3 to 5: Table 4 in `tables_cifar10/table_methods.*` and
+`tables_pathmnist/table_methods.*`; Tables 3 and 5 in `review/tables/costs.*` and `review/tables/fidelity.*`.
+`review/summary.md` lists every other number of the paper that is not in a table (confidence intervals, paired
+differences, error decomposition, index AUCs, calibration splits). Figures 1 and 2 are diagrams. Checks: the script prints the calibrated threshold `nu <= 0.6232` from 30 calibration
 removals, final alignments of 0.552 (FedRIVER, m = 3) and 0.338 (naive subtraction) on CIFAR-10, and correlations
 r = 0.85, 0.63 and 0.72 for the pre-removal indices.
 
@@ -101,8 +103,11 @@ Training checks the stability condition η·λ_max < 2 and prints a warning when
 
 For every removal, the reference is an exact retrain without the client, from the same initialization and with the
 original batch order of the remaining clients. Methods with fine-tuning are compared with a retrain of T + R rounds.
-Metrics: accuracy gap on the removed client's data, membership-inference gap (loss threshold), failures (accuracy
-gap > 0.05), time relative to retraining (single-process simulation) and rounds with clients online.
+FedRIVER-Rule takes the reference of the branch it follows. Metrics: accuracy gap on the removed client's data,
+membership-inference gap (loss threshold), failures (accuracy gap > 0.05), parameter distance and KL divergence to the
+reference, time relative to retraining (single-process simulation), rounds with clients online and an analytic count of
+the communication. Confidence intervals come from a bootstrap over federations (10,000 resamples) and failure counts
+carry Clopper-Pearson intervals.
 
 ## Citation
 

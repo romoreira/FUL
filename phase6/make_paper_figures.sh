@@ -24,15 +24,19 @@ echo "Fig. 3 (permeation) and the dataset comparison"
 "$PY" compare_datasets.py --cifar "$CIFAR" --medical "$PATHM" --name PathMNIST --sub phase4 --dest "$DEST/compare"
 cp "$DEST/compare/figM4_permeation.pdf" "$DEST/"
 
-echo "Fig. 4 (traceability)";            "$PY" fig19_split.py --out "$CIFAR" --dest "$DEST" --prefix cifar_ --stacked
 echo "Fig. 5 (server-only ablation)";    "$PY" fig30_big.py   --out "$CIFAR" --dest "$DEST" --prefix cifar_
 echo "Fig. 6 (amplification, rotation)"; "$PY" fig31_split.py --out "$CIFAR" --dest "$DEST" --prefix cifar_
 echo "Fig. 7 (schedule trade-off)";      "$PY" figM6_split.py --cifar "$CIFAR" --medical "$PATHM" --dest "$DEST"
 echo "Fig. 8 (pre-removal indices)";     "$PY" fig26_split.py --out "$CIFAR" --dest "$DEST" --prefix cifar_
-echo "Fig. 9 (failed removals)";         "$PY" figM5_big.py   --cifar "$CIFAR" --medical "$PATHM" --dest "$DEST"
+echo "Fig. 10 (failed removals)";        "$PY" figM5_big.py   --cifar "$CIFAR" --medical "$PATHM" --dest "$DEST"
 
-echo "Table 3: CIFAR-10 (rule calibrated on clients 2, 6, 7) and PathMNIST (CIFAR-10 threshold, no recalibration)"
+echo "Table 4: CIFAR-10 (rule calibrated on clients 2, 6, 7) and PathMNIST (CIFAR-10 threshold, no recalibration)"
 "$PY" phase4_figures.py --out "$CIFAR" --dest "$DEST/tables_cifar10"
 "$PY" phase4_figures.py --out "$PATHM" --dest "$DEST/tables_pathmnist" --fixed-nu 0.6232193104904615
+
+echo "Fig. 4 (traceability, federation-level CI), Fig. 9 (index trade-off), Tables 3 and 5 (costs, fidelity), review numbers"
+"$PY" review_analysis.py --cifar "$CIFAR" --medical "$PATHM" --dest "$DEST/review"
+cp "$DEST"/review/figs/cifar_fig19_traceability_cluster-a.pdf "$DEST"/review/figs/cifar_fig19_traceability_cluster-b.pdf \
+   "$DEST"/review/figs/index_tradeoff.pdf "$DEST/"
 
 echo "done: $DEST"
